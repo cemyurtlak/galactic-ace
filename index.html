@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes, viewport-fit=cover">
+  <meta name="theme-color" content="#05070f">
+  <meta name="description" content="Galactic Ace — Güneş Sistemi'ni görev tasarlayarak öğreten 3B eğitsel oyun.">
+  <title>Galactic Ace</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #05070f; color: #e8eefc;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+    #game { position: fixed; inset: 0; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #05070f; outline: none; touch-action: none; }
+    /* yükleme ekranı */
+    #loader { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      background: radial-gradient(ellipse at 50% 40%, #16204a 0%, #070a18 55%, #03040a 100%); z-index: 10; transition: opacity .6s ease; padding: 24px; box-sizing: border-box; text-align: center; }
+    #loader.hide { opacity: 0; pointer-events: none; }
+    #stars { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    #stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; opacity: .7; animation: tw 3s infinite ease-in-out; }
+    @keyframes tw { 50% { opacity: .15; } }
+    #logo { width: min(34vh, 60vw); height: auto; border-radius: 50%; box-shadow: 0 0 60px rgba(90,140,255,.35); animation: float 4s ease-in-out infinite; position: relative; }
+    @keyframes float { 50% { transform: translateY(-8px); } }
+    #sub { font-size: clamp(14px, 2.2vh, 19px); color: #9fb3e6; margin: 0; position: relative; }
+    #bar { width: min(460px, 80vw); height: 12px; border-radius: 99px; background: rgba(255,255,255,.1); overflow: hidden; position: relative; }
+    #fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #3b6fd8, #7aa7ff, #c48bff); transition: width .25s ease; }
+    #pct { font-size: 15px; color: #cfd9f5; position: relative; min-height: 20px; }
+    #hint { font-size: 13px; color: #7f8db3; max-width: 520px; position: relative; }
+    #err { display: none; max-width: 560px; background: rgba(255,80,80,.12); border: 1px solid rgba(255,110,110,.5); border-radius: 12px; padding: 14px 18px; color: #ffd0d0; font-size: 15px; position: relative; }
+    /* telefonda dikey tutulursa */
+    #rotate { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      background: #05070f; text-align: center; padding: 24px; font-size: 18px; }
+    #rotate .ph { width: 54px; height: 90px; border: 3px solid #7aa7ff; border-radius: 10px; animation: rot 2s ease-in-out infinite; }
+    @keyframes rot { 0%,30% { transform: rotate(0); } 60%,100% { transform: rotate(90deg); } }
+    @media (orientation: portrait) and (pointer: coarse) { body.mobile #rotate { display: flex; } }
+  </style>
+</head>
+<body>
+  <div id="game"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+
+  <div id="loader">
+    <div id="stars"></div>
+    <img id="logo" src="logo.jpg" alt="Galactic Ace">
+    <p id="sub">Güneş Sistemi Görev Tasarım Oyunu</p>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="pct">Yükleniyor…</div>
+    <div id="hint">İlk açılış internet hızına göre biraz sürebilir. Sonraki açılışlar çok daha hızlıdır.</div>
+    <div id="err"></div>
+  </div>
+
+  <div id="rotate"><div class="ph"></div><div>En iyi deneyim için telefonunuzu <b>yatay</b> çevirin.</div></div>
+
+  <script>
+    // yıldızlar
+    (function () {
+      var s = document.getElementById("stars");
+      for (var i = 0; i < 90; i++) {
+        var e = document.createElement("i");
+        e.style.left = Math.random() * 100 + "%"; e.style.top = Math.random() * 100 + "%";
+        e.style.animationDelay = (Math.random() * 3) + "s";
+        var z = Math.random() < .15 ? 3 : 2; e.style.width = e.style.height = z + "px";
+        s.appendChild(e);
+      }
+    })();
+
+    var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+    if (isMobile) document.body.classList.add("mobile");
+
+    var canvas = document.querySelector("#unity-canvas");
+    var loader = document.getElementById("loader");
+    var fill = document.getElementById("fill");
+    var pct = document.getElementById("pct");
+    var err = document.getElementById("err");
+
+    function showError(msg) {
+      err.style.display = "block";
+      err.innerHTML = msg;
+      document.getElementById("bar").style.display = "none";
+      pct.style.display = "none";
+    }
+
+    // Unity'nin uyarıları (ör. hata) için
+    function unityShowBanner(msg, type) {
+      if (type === "error") showError("Bir hata oluştu: " + msg + "<br><br>Sayfayı yenilemeyi deneyin. Sorun sürerse Chrome, Edge veya Firefox'un güncel sürümünü kullanın.");
+      else console.warn(msg);
+    }
+
+    var buildUrl = "Build";
+    var config = {
+      dataUrl: buildUrl + "/galactic-ace.data.unityweb",
+      frameworkUrl: buildUrl + "/galactic-ace.framework.js.unityweb",
+      codeUrl: buildUrl + "/galactic-ace.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "6 Einstein",
+      productName: "Galactic Ace",
+      productVersion: "1.0",
+      showBanner: unityShowBanner,
+      // telefonlarda çok yüksek çözünürlük oyunu yavaşlatır
+      devicePixelRatio: isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2)
+    };
+
+    if (location.protocol === "file:") {
+      showError("Oyun, dosyaya çift tıklanarak açılamaz (tarayıcı güvenlik kuralı).<br><br>" +
+        "Bilgisayarda açmak için <b>WEB</b> klasöründeki <b>\"Oyunu Tarayicida Ac.bat\"</b> dosyasına çift tıklayın.<br>" +
+        "İnternette yayınlandığında ise bağlantıya tıklamak yeterlidir.");
+    } else if (!window.WebAssembly || !document.createElement("canvas").getContext("webgl2")) {
+      showError("Bu tarayıcı oyunu çalıştıramıyor (WebGL 2 desteği yok).<br>Lütfen Chrome, Edge, Firefox veya Safari'nin güncel sürümünü kullanın.");
+    } else {
+      var script = document.createElement("script");
+      script.src = buildUrl + "/galactic-ace.loader.js";
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progress) {
+          var p = Math.round(progress * 100);
+          fill.style.width = p + "%";
+          pct.textContent = p < 90 ? ("Yükleniyor… %" + p) : "Hazırlanıyor…";
+        }).then(function (unityInstance) {
+          window.unityInstance = unityInstance;
+          loader.classList.add("hide");
+          setTimeout(function () { loader.style.display = "none"; }, 700);
+          canvas.focus();
+        }).catch(function (message) {
+          showError("Oyun yüklenemedi: " + message + "<br><br>Sayfayı yenilemeyi deneyin.");
+        });
+      };
+      script.onerror = function () { showError("Oyun dosyaları indirilemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin."); };
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
